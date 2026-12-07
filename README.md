@@ -1,6 +1,6 @@
 # MyPas
 
-Group 9 · João Vitor Redondano de Almeida, Leonardo M. C. Prado, Felipe C. Saboia
+Group 9 · João Vitor Redondano de Almeida, Leonardo Milanez da Cunha Prado, Felipe Costa Saboia
 
 MyPas compiles a Pascal subset to GNU assembly for x86-64 Linux.
 
