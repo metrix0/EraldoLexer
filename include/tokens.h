@@ -8,4 +8,5 @@ enum {
 	NEQ,
 	GEQ,
 	ASGN, // := right-associative assignment operator
+	BADTOKEN,
 };

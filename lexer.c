@@ -1,97 +1,78 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include <ctype.h>
-#include <string.h>
 #include <tokens.h>
 #include <keywords.h>
 #include <lexer.h>
+#include <parser.h>
 
 int line = 1;
-
 char lexeme[MAXSTRLEN+1];
 
-void skipspaces(FILE *tape) // => skipcomments
+static int skipspaces(FILE *tape)
 {
 	int c;
-	while(isspace(c = getc(tape)) ) {
-		if (c == '\n') {
-			line++;
+	for (;;) {
+		c = getc(tape);
+		if (isspace(c)) {
+			if (c == '\n') line++;
+			continue;
+		}
+
+		int brace = c == '{';
+		if (c == '(') {
+			int next = getc(tape);
+			if (next != '*') {
+				if (next != EOF) ungetc(next, tape);
+				return c;
+			}
+		} else if (!brace) {
+			return c;
+		}
+
+		int start = line, previous = 0;
+		while ((c = getc(tape)) != EOF) {
+			if (c == '\n') line++;
+			if (brace ? c == '}' : previous == '*' && c == ')') break;
+			previous = c;
+		}
+		if (c == EOF) {
+			fprintf(stderr, "line %d: unterminated comment\n", start);
+			syn_errors++;
+			return EOF;
 		}
 	}
-	ungetc(c, tape);
 }
 
-int isASGN(FILE *tape)
+static int isASGN(FILE *tape)
 {
-	if ( (lexeme[0] = getc(tape)) == ':' ) {
-		if ( (lexeme[1] = getc(tape)) == '=' ) {
-			lexeme[2] = 0;
-			return ASGN;
-		}
-		ungetc(lexeme[1], tape);
-	}
-	ungetc(lexeme[0], tape);
-	return 0;
+	int c = getc(tape);
+	if (c == '=') return ASGN;
+	if (c != EOF) ungetc(c, tape);
+	return ':';
 }
 
-int isRELOP(FILE *tape)
+static int isRELOP(FILE *tape, int first)
 {
-	lexeme[0] = getc(tape);
-	lexeme[1] = getc(tape);
-	lexeme[2] = 0;
-
-	switch(lexeme[0]) {
-		case '<':
-			switch (lexeme[1]) {
-				case '=':
-					return LEQ;
-				case '>':
-					return NEQ;
-				default:
-					ungetc(lexeme[1], tape);
-					lexeme[1] = 0;
-					return '<';
-			}
-		case '>':
-			switch (lexeme[1]) {
-				case '=':
-					return GEQ;
-				default:
-					ungetc(lexeme[1], tape);
-					lexeme[1] = 0;
-					return '>';
-			}
-		case '=':
-			ungetc(lexeme[1], tape);
-			lexeme[1] = 0;
-			return '=';
-	}
-	ungetc(lexeme[1], tape);
-	ungetc(lexeme[0], tape);
-
-	return lexeme[0] = 0;
+	int c = getc(tape);
+	if (c == '=') return first == '<' ? LEQ : GEQ;
+	if (first == '<' && c == '>') return NEQ;
+	if (c != EOF) ungetc(c, tape);
+	return first;
 }
 
-// Guarda o numero sem converter nem arredondar o lexema.
 static void numchar(int c, int *i)
 {
-	if (*i == MAXSTRLEN) {
-		fprintf(stderr, "number too long at line %d\n", line);
-		exit(EXIT_FAILURE);
+	if (*i <= MAXSTRLEN) {
+		if (*i < MAXSTRLEN) lexeme[*i] = c;
+		(*i)++;
 	}
-	lexeme[(*i)++] = c;
 }
 
-// NUM = [0-9]+(\.[0-9]*)?([eE][+-]?[0-9]+)? | \.[0-9]+([eE][+-]?[0-9]+)?
-int isNUM(FILE *tape)
+// Keep the original spelling for conversion in the parser.
+static int isNUM(FILE *tape, int c)
 {
-	int c = getc(tape), i = 0, token = UINT;
+	int i = 0, token = UINT;
 
-	if (!isdigit(c) && c != '.') {
-		if (c != EOF) ungetc(c, tape);
-		lexeme[0] = 0;
-		return 0;
-	}
 	while (isdigit(c)) {
 		numchar(c, &i);
 		c = getc(tape);
@@ -100,9 +81,8 @@ int isNUM(FILE *tape)
 		int next = getc(tape);
 		if ((!i && !isdigit(next)) || next == '.') {
 			if (next != EOF) ungetc(next, tape);
-			ungetc(c, tape);
-			lexeme[i] = 0;
-			return i ? UINT : 0;
+			if (!i) return '.';
+			goto end;
 		}
 		token = FLT;
 		numchar(c, &i);
@@ -121,84 +101,54 @@ int isNUM(FILE *tape)
 			c = getc(tape);
 		}
 		if (!isdigit(c)) {
-			fprintf(stderr, "incomplete exponent at line %d\n", line);
-			exit(EXIT_FAILURE);
+			fprintf(stderr, "line %d: incomplete exponent\n", line);
+			syn_errors++;
+			token = BADTOKEN;
 		}
-		do {
+		while (isdigit(c)) {
 			numchar(c, &i);
 			c = getc(tape);
-		} while (isdigit(c));
+		}
 	}
+
+end:
 	if (c != EOF) ungetc(c, tape);
+	if (i > MAXSTRLEN) {
+		fprintf(stderr, "line %d: number too long\n", line);
+		syn_errors++;
+		return BADTOKEN;
+	}
 	lexeme[i] = 0;
 	return token;
 }
 
-int isID(FILE *tape)
+static int isID(FILE *tape, int c)
 {
-	/* 
-	   ID = [A-Za-z][A-Za-z0-9]*
-	*/
+	int i = 0;
+	do {
+		if (i < MAXSTRLEN) lexeme[i] = tolower(c);
+		if (i <= MAXSTRLEN) i++;
+		c = getc(tape);
+	} while (isalnum(c) || c == '_');
 
-	if ( isalpha((lexeme[0] = getc(tape))) ) {
-		int i = 1;
-		while( isalnum(lexeme[i] = getc(tape)) || lexeme[i] == '_' ) {
-			if (i < MAXSTRLEN) {
-				i++;
-			}
-		}
-		ungetc(lexeme[i], tape);
-		lexeme[i] = 0;
-		int token;
-		if ((token = iskeyword(lexeme))) {
-			return token;
-		}
-		return ID;
+	if (c != EOF) ungetc(c, tape);
+	if (i > MAXSTRLEN) {
+		fprintf(stderr, "line %d: identifier too long\n", line);
+		syn_errors++;
+		return BADTOKEN;
 	}
-
-	ungetc(lexeme[0], tape);
-	lexeme[0] = 0;
-	return 0;
-}
-
-int isUINT(FILE *tape)
-{
-	/*
-	  UINT = '0' | [1-9][0-9]*
-	*/
-
-	lexeme[0] = getc(tape);
-
-	if ( isdigit(lexeme[0]) ) {
-		if (lexeme[0] == '0') {
-			lexeme[1] = 0;
-			return UINT;
-		}
-		int i = 1;
-		while( isdigit(lexeme[i] = getc(tape)) ) i++;
-		ungetc(lexeme[i], tape);
-		lexeme[i] = 0;
-		return UINT;
-	}
-
-	ungetc(lexeme[0], tape);
-
-	return 0;
+	lexeme[i] = 0;
+	int token = iskeyword(lexeme);
+	return token ? token : ID;
 }
 
 int gettoken(FILE *source)
 {
-	int token;
-
-	skipspaces(source); // -> skipcomments
-
-	if ( (token = isID(source)) ) return token;
-	if ( (token = isNUM(source)) ) return token;
-	if ( (token = isASGN(source)) ) return token;
-	if ( (token = isRELOP(source)) ) return token;
-
-	// if neither pattern above was satisfied return the current ASCII to be read
-	token = getc(source);
-
-	return token;
+	int c = skipspaces(source);
+	lexeme[0] = 0;
+	if (isalpha(c)) return isID(source, c);
+	if (isdigit(c) || c == '.') return isNUM(source, c);
+	if (c == ':') return isASGN(source);
+	if (c == '<' || c == '>') return isRELOP(source, c);
+	return c;
 }

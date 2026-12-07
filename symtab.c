@@ -1,35 +1,35 @@
 // <symtab.c>::
+#include <stdlib.h>
 #include <string.h>
-#include <lexer.h>
 #include <symtab.h>
-
-// typedef struct _symtab_ {
-//     char name[MAXSTRLEN+1];
-//     int type;
-//     char offset[MAXSTRLEN+1];
-// } SYMTAB;
 
 SYMTAB symtab[SYMTABSIZE];
 int symtab_nextentry = 0;
 
 int symtab_lookup(const char *varname)
 {
-    int i;
-    for (i = 0; i < SYMTABSIZE; i++) {
+    for (int i = symtab_nextentry - 1; i >= 0; i--) {
         if (strcmp(symtab[i].name, varname) == 0) {
             return i;
         }
     }
-    return -1; // varname not found
+    return -1;
 }
 
 int symtab_append(const char *varname)
 {
-    int found;
-    if (symtab_nextentry < SYMTABSIZE) {
-        strcpy(symtab[found = symtab_nextentry++].name, varname);
-    } else {
-        return -1; // symtab overflow
+    if (symtab_nextentry == SYMTABSIZE) {
+        return -1;
     }
-    return found;
+    int index = symtab_nextentry++;
+    symtab[index] = (SYMTAB){0};
+    strcpy(symtab[index].name, varname);
+    return index;
+}
+
+void symtab_release(int first)
+{
+    while (symtab_nextentry > first) {
+        free(symtab[--symtab_nextentry].parameters);
+    }
 }
