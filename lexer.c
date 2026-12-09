@@ -23,7 +23,7 @@ static int skipspaces(FILE *tape)
 		int brace = c == '{';
 		if (c == '(') {
 			int next = getc(tape);
-			if (next != '*') {
+			if (next != '*') { // A plain '(' is not a comment
 				if (next != EOF) ungetc(next, tape);
 				return c;
 			}
@@ -34,7 +34,7 @@ static int skipspaces(FILE *tape)
 		int start = line, previous = 0;
 		while ((c = getc(tape)) != EOF) {
 			if (c == '\n') line++;
-			if (brace ? c == '}' : previous == '*' && c == ')') break;
+			if (brace ? c == '}' : previous == '*' && c == ')') break; // Match the opening comment style
 			previous = c;
 		}
 		if (c == EOF) {
@@ -68,7 +68,7 @@ static int isRELOP(FILE *tape, int first)
 static void numchar(int c, int *i)
 {
 	if (*i <= MAXSTRLEN) {
-		if (*i < MAXSTRLEN) lexeme[*i] = c;
+		if (*i < MAXSTRLEN) lexeme[*i] = c; // Prevent buffer overflow
 		(*i)++;
 	}
 }
@@ -85,7 +85,7 @@ static int isNUM(FILE *tape, int c)
 	// Decimal point or punctuation
 	if (c == '.') {
 		int next = getc(tape);
-		if ((!i && !isdigit(next)) || next == '.') {
+		if ((!i && !isdigit(next)) || next == '.') { // Keep a standalone dot or range delimiter
 			if (next != EOF) ungetc(next, tape);
 			if (!i) return '.';
 			goto end;
@@ -107,7 +107,7 @@ static int isNUM(FILE *tape, int c)
 			numchar(c, &i);
 			c = getc(tape);
 		}
-		if (!isdigit(c)) {
+		if (!isdigit(c)) { // An exponent must contain digits
 			fprintf(stderr, "line %d: incomplete exponent\n", line);
 			syn_errors++;
 			token = BADTOKEN;
@@ -120,7 +120,7 @@ static int isNUM(FILE *tape, int c)
 
 end:
 	if (c != EOF) ungetc(c, tape);
-	if (i > MAXSTRLEN) {
+	if (i > MAXSTRLEN) { // Reject overlong tokens without truncation
 		fprintf(stderr, "line %d: number too long\n", line);
 		syn_errors++;
 		return BADTOKEN;
@@ -134,20 +134,20 @@ static int isID(FILE *tape, int c)
 {
 	int i = 0;
 	do {
-		if (i < MAXSTRLEN) lexeme[i] = tolower(c);
+		if (i < MAXSTRLEN) lexeme[i] = tolower(c); // Pascal names ignore case
 		if (i <= MAXSTRLEN) i++;
 		c = getc(tape);
 	} while (isalnum(c) || c == '_');
 
 	if (c != EOF) ungetc(c, tape);
-	if (i > MAXSTRLEN) {
+	if (i > MAXSTRLEN) { // Reject overlong tokens without truncation
 		fprintf(stderr, "line %d: identifier too long\n", line);
 		syn_errors++;
 		return BADTOKEN;
 	}
 	lexeme[i] = 0;
 	int token = iskeyword(lexeme);
-	return token ? token : ID;
+	return token ? token : ID; // Non-keywords are identifiers
 }
 
 // Token dispatch

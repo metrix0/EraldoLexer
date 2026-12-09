@@ -35,7 +35,7 @@ static void block(int label, int slots);
 // Error diagnostics
 static void syntax(const char *message)
 {
-	if (lookahead == EOF && syn_errors) return;
+	if (lookahead == EOF && syn_errors) return; // Avoid repeated EOF diagnostics
 	fprintf(stderr, "line %d: %s\n", line, message);
 	syn_errors++;
 }
@@ -56,7 +56,7 @@ static void advance(void)
 {
 	do {
 		lookahead = gettoken(source);
-	} while (lookahead == BADTOKEN);
+	} while (lookahead == BADTOKEN); // The lexer already reported these errors
 }
 
 // Statement boundaries and recovery tokens
@@ -101,7 +101,7 @@ void match(int required)
 		char message[80];
 		snprintf(message, sizeof message, "expected %s", token_name(required));
 		syntax(message);
-		while (lookahead != required && !sync_token()) advance();
+		while (lookahead != required && !sync_token()) advance(); // Skip to a safe grammar boundary
 	}
 	if (lookahead == required) advance();
 }
@@ -110,7 +110,7 @@ void match(int required)
 static int declare(enum ObjectType category)
 {
 	int index = symtab_lookup(lexeme);
-	if ((index >= scope_start) || (index >= 0 && index == current_function)) {
+	if ((index >= scope_start) || (index >= 0 && index == current_function)) { // Reject duplicates but allow outer names to be shadowed
 		semantic("redeclaration of '%s'", lexeme);
 		return -1;
 	}
@@ -190,7 +190,7 @@ static void parmlist(int routine)
 	}
 
 	// Parameter signature
-	int count = symtab_nextentry - scope_start;
+	int count = symtab_nextentry - scope_start; // Only parameters belong to the new scope so far
 	if (routine >= 0 && count > 0) {
 		PARAMETER_TYPE *parameters = malloc((size_t)count * sizeof *parameters);
 		if (!parameters) {
@@ -207,7 +207,7 @@ static void parmlist(int routine)
 
 	// Arguments precede the static link on the stack.
 	for (int i = 0; i < count; i++) {
-		symtab[scope_start + i].offset = 24 + 8 * (count - 1 - i);
+		symtab[scope_start + i].offset = 24 + 8 * (count - 1 - i); // Reverse push order after the static link
 	}
 }
 
@@ -225,7 +225,7 @@ static void subprogram(void)
 	// Enter the nested scope
 	int enclosing_start = scope_start;
 	int enclosing_function = current_function;
-	scope_start = symtab_nextentry;
+	scope_start = symtab_nextentry; // Mark the first symbol of this scope
 	current_function = is_function ? routine : -1;
 	level++;
 
@@ -235,7 +235,7 @@ static void subprogram(void)
 		enum ValueType result = type();
 		if (routine >= 0) {
 			symtab[routine].type = result;
-			symtab[routine].offset = -8;
+			symtab[routine].offset = -8; // Reserve the function result slot
 		}
 	}
 	match(';');
@@ -263,7 +263,7 @@ static void block(int label, int slots)
 				symtab[i].type = declared_type;
 				// Local slots or global storage
 				if (level) {
-					symtab[i].offset = -8 * ++slots;
+					symtab[i].offset = -8 * ++slots; // Allocate an eight-byte local slot
 				} else {
 					int size = declared_type == FLT64 ? 8 : 4;
 					fprintf(output, "\t.bss\n\t.balign %d\n\t.globl mypas_global_%s\n"
@@ -278,7 +278,7 @@ static void block(int label, int slots)
 	while (lookahead == PROCEDURE || lookahead == FUNCTION) subprogram();
 
 	// Aligned stack frame and prologue
-	int frame_size = (slots * 8 + 15) / 16 * 16;
+	int frame_size = (slots * 8 + 15) / 16 * 16; // Round up to a 16-byte boundary
 	fputs("\t.text\n", output);
 	if (label) fprintf(output, ".P%d:\n", label);
 	else fputs("\t.globl main\nmain:\n", output);
@@ -315,7 +315,7 @@ void program(void)
 	block(0, 0);
 
 	// The final dot ends the source program.
-	if (lookahead != '.') match('.');
+	if (lookahead != '.') match('.'); // Ignore text after the final dot
 	fputs("\t.section .note.GNU-stack,\"\",@progbits\n", output);
 	symtab_release(0);
 }
@@ -348,7 +348,7 @@ static void convert(enum ValueType from, enum ValueType to)
 static void frame_address(int target_level)
 {
 	fputs("\tmovq %rbp, %r10\n", output);
-	for (int i = level; i > target_level; i--) fputs("\tmovq 16(%r10), %r10\n", output);
+	for (int i = level; i > target_level; i--) fputs("\tmovq 16(%r10), %r10\n", output); // Follow static links to the declaring frame
 }
 
 // Variable address and reference dereference
@@ -360,7 +360,7 @@ static void address(const SYMTAB *symbol)
 		fprintf(output, "\tleaq %d(%%rbp), %%r10\n", symbol->offset);
 	} else {
 		frame_address(symbol->level);
-		const char *instruction = symbol->category == REFERENCE ? "movq" : "leaq";
+		const char *instruction = symbol->category == REFERENCE ? "movq" : "leaq"; // Load a reference pointer or compute an address
 		fprintf(output, "\t%s %d(%%r10), %%r10\n", instruction, symbol->offset);
 	}
 }
@@ -375,7 +375,7 @@ static void load_value(const SYMTAB *symbol)
 // Checked assignment to memory
 static void store_value(const SYMTAB *symbol, enum ValueType value_type)
 {
-	if (symbol->type == INVALID || value_type == INVALID) return;
+	if (symbol->type == INVALID || value_type == INVALID) return; // Avoid cascading type errors
 	if (!assignable(symbol->type, value_type)) {
 		semantic("incompatible assignment to '%s'", symbol->name);
 		return;
@@ -398,7 +398,7 @@ static void arglist(const SYMTAB *routine)
 {
 	int saved_depth = stack_depth;
 	// Keep the stack aligned before the call.
-	if (routine && (stack_depth + routine->parameter_count + 1) % 2) {
+	if (routine && (stack_depth + routine->parameter_count + 1) % 2) { // Count arguments and the hidden static link
 		fputs("\tsubq $8, %rsp\n", output);
 		stack_depth++;
 	}
@@ -414,7 +414,7 @@ static void arglist(const SYMTAB *routine)
 					if (argument.type != INVALID && parameter.type != INVALID) {
 						// VAR arguments require compatible storage
 						if (parameter.by_reference) {
-							if (argument.place < 0 || argument.type != parameter.type) {
+							if (argument.place < 0 || argument.type != parameter.type) { // VAR needs an addressable value of the exact type
 								semantic("argument %d of '%s' needs a variable of the declared type",
 								         count + 1, routine->name);
 							} else {
@@ -443,7 +443,7 @@ static void arglist(const SYMTAB *routine)
 			         routine->name, routine->parameter_count, count);
 		} else {
 			// Pass the callee's lexical parent
-			frame_address(routine->level);
+			frame_address(routine->level); // Find the callee's lexical parent
 			fprintf(output, "\tpushq %%r10\n\tcall .P%d\n", routine->label);
 			stack_depth++;
 		}
@@ -452,7 +452,7 @@ static void arglist(const SYMTAB *routine)
 	if (stack_depth > saved_depth) {
 		fprintf(output, "\taddq $%d, %%rsp\n", (stack_depth - saved_depth) * 8);
 	}
-	stack_depth = saved_depth;
+	stack_depth = saved_depth; // Restore the caller's temporary stack depth
 }
 
 // Statement list and separator recovery
@@ -474,7 +474,7 @@ static void stmtlist(void)
 static void condition(void)
 {
 	enum ValueType condition_type = expr().type;
-	if (condition_type != BOOL && condition_type != INVALID) {
+	if (condition_type != BOOL && condition_type != INVALID) { // Numeric values are not conditions
 		semantic("condition must be boolean");
 	}
 	fputs("\ttestl %eax, %eax\n", output);
@@ -647,7 +647,7 @@ static EXPR operation(EXPR left, EXPR right, int operator, int relation)
 {
 	fputs("\tpopq %rcx\n", output);
 	stack_depth--;
-	if (left.type == INVALID || right.type == INVALID) return (EXPR){INVALID, -1};
+	if (left.type == INVALID || right.type == INVALID) return (EXPR){INVALID, -1}; // Do not report another error for invalid operands
 
 	enum ValueType value_type;
 	if (operator == AND && left.type == BOOL && right.type == BOOL) {
@@ -659,7 +659,7 @@ static EXPR operation(EXPR left, EXPR right, int operator, int relation)
 	           ((operator != DIV && operator != MOD) ||
 	            (left.type == INT32 && right.type == INT32))) {
 		if (left.type == FLT64 || right.type == FLT64) value_type = FLT64;
-		else if (left.type == FLT32 || right.type == FLT32 || operator == '/') value_type = FLT32;
+		else if (left.type == FLT32 || right.type == FLT32 || operator == '/') value_type = FLT32; // Slash always produces a real result for integers
 		else value_type = INT32;
 	} else {
 		semantic("incompatible operands");
@@ -687,7 +687,7 @@ static EXPR integer_literal(int negative)
 	errno = 0;
 	unsigned long long magnitude = strtoull(lexeme, NULL, 10);
 	enum ValueType result = INT32;
-	if (errno == ERANGE || magnitude > (unsigned long long)INT32_MAX + negative) {
+	if (errno == ERANGE || magnitude > (unsigned long long)INT32_MAX + negative) { // Allow the extra negative INT32 magnitude
 		semantic("INTEGER literal out of range");
 		result = INVALID;
 	} else {
@@ -709,7 +709,7 @@ static EXPR real_literal(void)
 		result = INVALID;
 	} else {
 		uint32_t bits;
-		memcpy(&bits, &value, sizeof bits);
+		memcpy(&bits, &value, sizeof bits); // Copy the IEEE-754 bits without numeric conversion
 		fprintf(output, "\tmovl $0x%08x, %%eax\n", bits);
 	}
 	match(FLT);
@@ -724,7 +724,7 @@ static EXPR factor(void)
 	case '-': {
 		int negative = lookahead == '-';
 		match(lookahead);
-		if (negative && lookahead == UINT) return integer_literal(1);
+		if (negative && lookahead == UINT) return integer_literal(1); // Handle INT32_MIN before checking the range
 		enum ValueType operand = factor().type;
 		if (operand != INVALID && !numeric(operand)) {
 			semantic("unary sign requires a number");
@@ -752,7 +752,7 @@ static EXPR factor(void)
 		}
 		if (symbol) {
 			load_value(symbol);
-			return (EXPR){symbol->type, index};
+			return (EXPR){symbol->type, index}; // Keep the symbol index for VAR arguments
 		}
 		return (EXPR){INVALID, -1};
 	}
