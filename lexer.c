@@ -5,9 +5,11 @@
 #include <lexer.h>
 #include <parser.h>
 
+// Current line and token text
 int line = 1;
 char lexeme[MAXSTRLEN+1];
 
+// Whitespace and comment handling
 static int skipspaces(FILE *tape)
 {
 	int c;
@@ -43,6 +45,7 @@ static int skipspaces(FILE *tape)
 	}
 }
 
+// Assignment operator
 static int isASGN(FILE *tape)
 {
 	int c = getc(tape);
@@ -51,6 +54,7 @@ static int isASGN(FILE *tape)
 	return ':';
 }
 
+// Compound relational operators
 static int isRELOP(FILE *tape, int first)
 {
 	int c = getc(tape);
@@ -60,6 +64,7 @@ static int isRELOP(FILE *tape, int first)
 	return first;
 }
 
+// Bounded numeric lexeme
 static void numchar(int c, int *i)
 {
 	if (*i <= MAXSTRLEN) {
@@ -77,6 +82,7 @@ static int isNUM(FILE *tape, int c)
 		numchar(c, &i);
 		c = getc(tape);
 	}
+	// Decimal point or punctuation
 	if (c == '.') {
 		int next = getc(tape);
 		if ((!i && !isdigit(next)) || next == '.') {
@@ -92,6 +98,7 @@ static int isNUM(FILE *tape, int c)
 			c = getc(tape);
 		}
 	}
+	// Scientific notation
 	if (c == 'e' || c == 'E') {
 		token = FLT;
 		numchar(c, &i);
@@ -122,6 +129,7 @@ end:
 	return token;
 }
 
+// Case-insensitive identifiers and keywords
 static int isID(FILE *tape, int c)
 {
 	int i = 0;
@@ -142,6 +150,7 @@ static int isID(FILE *tape, int c)
 	return token ? token : ID;
 }
 
+// Token dispatch
 int gettoken(FILE *source)
 {
 	int c = skipspaces(source);

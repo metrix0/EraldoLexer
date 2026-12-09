@@ -3,9 +3,11 @@
 #include <string.h>
 #include <symtab.h>
 
+// Active symbol entries
 SYMTAB symtab[SYMTABSIZE];
 int symtab_nextentry = 0;
 
+// Search from the innermost scope
 int symtab_lookup(const char *varname)
 {
     for (int i = symtab_nextentry - 1; i >= 0; i--) {
@@ -16,6 +18,7 @@ int symtab_lookup(const char *varname)
     return -1;
 }
 
+// Bounded symbol insertion
 int symtab_append(const char *varname)
 {
     if (symtab_nextentry == SYMTABSIZE) {
@@ -27,6 +30,7 @@ int symtab_append(const char *varname)
     return index;
 }
 
+// Remove symbols when leaving a scope
 void symtab_release(int first)
 {
     while (symtab_nextentry > first) {

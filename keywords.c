@@ -2,6 +2,7 @@
 #include <string.h>
 #include <keywords.h>
 
+// Reserved words in token order
 char *keywordlist[] =
 {
     "begin",
@@ -31,6 +32,7 @@ char *keywordlist[] =
 };
 
 
+// Keyword lookup
 long unsigned iskeyword(const char *identifier)
 {
     for (int i = BEGIN; i <= END; i++) {
