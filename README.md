@@ -1,5 +1,17 @@
 # MyPas — Especificação Formal, Arquitetura e Implementação de um Compilador de um Subconjunto de Pascal para x86-64
 
+## Quick start in English
+
+MyPas is a team-built compiler that translates a typed subset of Pascal to x86-64 assembly. Build it on Linux x86-64 with GNU Make and GCC. The checked-in example produces an assembly file so you can inspect the generated code.
+
+~~~sh
+make
+./mypas test-pas.pas test-pas.s
+sh tests/check-mypas.sh
+~~~
+
+See the [sample Pascal input](test-pas.pas), the [compiler entry point](main.c), and the [validation suite](tests/check-mypas.sh). The team members and the compiler design are documented below.
+
 **Projeto:** MyPas
 
 **Grupo 9:** João Vitor Redondano de Almeida, Leonardo Milanez da Cunha Prado e Felipe Costa Saboia
@@ -1687,4 +1699,3 @@ O sistema também apresenta mecanismos relevantes de engenharia de software, com
 As limitações documentadas delimitam o subconjunto efetivamente suportado e estabelecem uma base objetiva para futuras extensões, como a implementação de novos operadores, tipos estruturados, procedimentos de entrada e saída e verificações semânticas adicionais.
 
 **MyPas — Compilador de um subconjunto de Pascal para Assembly x86-64.**
-
